@@ -14,6 +14,7 @@ const kpiDownloads = document.getElementById("kpi-downloads");
 const kpiTotalBooksDownloaded = document.getElementById("kpi-total-books-downloaded");
 const kpiBooks = document.getElementById("kpi-books");
 const topDownloadsTbody = document.getElementById("top-downloads-tbody");
+const topUsersTbody = document.getElementById("top-users-tbody");
 
 const btnRefreshLibrary = document.getElementById("btn-refresh-library");
 
@@ -107,7 +108,7 @@ async function fetchStats() {
         const stats = await response.json();
 
         // 2. Fetch current books list count
-        const booksResponse = await fetch("/api/books");
+        const booksResponse = await fetch(`/api/books?token=${adminToken}`);
         const books = booksResponse.ok ? await booksResponse.json() : [];
 
         // 3. Render KPIs
@@ -127,18 +128,41 @@ async function fetchStats() {
                     </td>
                 </tr>
             `;
-            return;
+        } else {
+            stats.top_books.forEach((book, index) => {
+                const row = document.createElement("tr");
+                row.innerHTML = `
+                    <td class="rank-col">${index + 1}</td>
+                    <td>${book.title}</td>
+                    <td class="count-col">${book.count}</td>
+                `;
+                topDownloadsTbody.appendChild(row);
+            });
         }
 
-        stats.top_books.forEach((book, index) => {
-            const row = document.createElement("tr");
-            row.innerHTML = `
-                <td class="rank-col">${index + 1}</td>
-                <td>${book.title}</td>
-                <td class="count-col">${book.count}</td>
+        // 5. Render Top Users Table
+        topUsersTbody.innerHTML = "";
+        
+        if (!stats.top_users || stats.top_users.length === 0) {
+            topUsersTbody.innerHTML = `
+                <tr>
+                    <td colspan="4" style="text-align: center; color: var(--text-gray); padding: 30px;">
+                        No hay registros de descargas aún.
+                    </td>
+                </tr>
             `;
-            topDownloadsTbody.appendChild(row);
-        });
+        } else {
+            stats.top_users.forEach((user, index) => {
+                const row = document.createElement("tr");
+                row.innerHTML = `
+                    <td class="rank-col">${index + 1}</td>
+                    <td>${user.name}</td>
+                    <td>${user.email}</td>
+                    <td class="count-col">${user.count}</td>
+                `;
+                topUsersTbody.appendChild(row);
+            });
+        }
 
     } catch (err) {
         console.error("Error fetching stats:", err);
@@ -151,7 +175,7 @@ async function handleRefreshLibrary() {
     btnRefreshLibrary.textContent = "Sincronizando...";
 
     try {
-        const response = await fetch("/api/books?refresh=true");
+        const response = await fetch(`/api/books?refresh=true&token=${adminToken}`);
         if (response.ok) {
             showAdminModal("✔", "Biblioteca Sincronizada", "La carpeta de libros PDF se ha escaneado con éxito. El índice y las portadas se han actualizado.");
             fetchStats();

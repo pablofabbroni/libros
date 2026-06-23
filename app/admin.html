@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard Administrador - RobotEdge</title>
+    <title>Dashboard Administrador - Biblioteca Personal</title>
+    <link rel="icon" type="image/png" href="static/Favicon.png">
     <link rel="stylesheet" href="static/style.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -250,7 +251,7 @@
     <div class="login-overlay" id="login-overlay">
         <div class="login-card">
             <h2>Acceso Admin</h2>
-            <p>Introduce la contraseña maestra de la Comunidad RobotEdge</p>
+            <p>Introduce la contraseña maestra del Administrador</p>
             
             <div class="form-group">
                 <label for="password-input">Contraseña Maestra</label>
@@ -267,7 +268,7 @@
     <main class="container admin-section" id="admin-dashboard-content" style="display: none;">
         <!-- Navegación Admin -->
         <nav class="admin-nav">
-            <div class="admin-logo">RobotEdge <span>Dashboard</span></div>
+            <div class="admin-logo">Biblioteca <span>Dashboard</span></div>
             <div>
                 <a href="/" class="btn btn-secondary" style="margin-right: 10px; text-decoration: none; display: inline-block; padding: 8px 18px; font-size: 13px;">Ver Catálogo</a>
                 <button class="btn btn-secondary" id="btn-logout" style="padding: 8px 18px; font-size: 13px;">Cerrar Sesión</button>
@@ -296,22 +297,45 @@
 
         <!-- Detalle de Estadísticas -->
         <section class="dashboard-row">
-            <!-- Tabla de Más Descargados -->
-            <div class="panel-card">
-                <h2 class="panel-title">Libros Más Descargados (Top 10)</h2>
-                <div style="overflow-x: auto;">
-                    <table class="admin-table">
-                        <thead>
-                            <tr>
-                                <th class="rank-col">#</th>
-                                <th>Título del Libro</th>
-                                <th class="count-col">Descargas</th>
-                            </tr>
-                        </thead>
-                        <tbody id="top-downloads-tbody">
-                            <!-- Carga dinámica -->
-                        </tbody>
-                    </table>
+            <!-- Columna Izquierda: Tablas de Estadísticas -->
+            <div style="display: flex; flex-direction: column; gap: 30px;">
+                <!-- Tabla de Más Descargados -->
+                <div class="panel-card">
+                    <h2 class="panel-title">Libros Más Descargados (Top 10)</h2>
+                    <div style="overflow-x: auto;">
+                        <table class="admin-table">
+                            <thead>
+                                <tr>
+                                    <th class="rank-col">#</th>
+                                    <th>Título del Libro</th>
+                                    <th class="count-col">Descargas</th>
+                                </tr>
+                            </thead>
+                            <tbody id="top-downloads-tbody">
+                                <!-- Carga dinámica -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Tabla de Usuarios con Más Descargas -->
+                <div class="panel-card">
+                    <h2 class="panel-title">Usuarios con Más Descargas (Top 10)</h2>
+                    <div style="overflow-x: auto;">
+                        <table class="admin-table">
+                            <thead>
+                                <tr>
+                                    <th class="rank-col">#</th>
+                                    <th>Nombre</th>
+                                    <th>Correo Electrónico</th>
+                                    <th class="count-col">Descargas</th>
+                                </tr>
+                            </thead>
+                            <tbody id="top-users-tbody">
+                                <!-- Carga dinámica -->
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
 
@@ -329,7 +353,7 @@
                     
                     <div class="action-item-block">
                         <strong style="font-size: 14px;">Estado del Servidor</strong>
-                        <p class="action-desc" style="margin-top: 6px;">Servidor: FastAPI (Python 3.11 Slim)<br>Base de datos: SQLite3<br>Límite por IP: 10 descargas / 24h</p>
+                        <p class="action-desc" style="margin-top: 6px;">Servidor: FastAPI (Python 3.13)<br>Base de datos: SQLite3<br>Límite por Usuario: 5 descargas / 24h</p>
                     </div>
                 </div>
             </div>

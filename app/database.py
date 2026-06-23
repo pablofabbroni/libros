@@ -26,6 +26,17 @@ def init_db():
     )
     """)
     
+    # Table to track users (leads)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        email TEXT UNIQUE NOT NULL,
+        accepted_terms INTEGER DEFAULT 1,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    
     # Table to track downloads
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS downloads (
@@ -37,11 +48,13 @@ def init_db():
     )
     """)
     
-    # Check if zip_id column exists, if not, add it
+    # Check if zip_id or email column exists, if not, add them
     cursor.execute("PRAGMA table_info(downloads)")
     columns = [info[1] for info in cursor.fetchall()]
     if 'zip_id' not in columns:
         cursor.execute("ALTER TABLE downloads ADD COLUMN zip_id TEXT")
+    if 'email' not in columns:
+        cursor.execute("ALTER TABLE downloads ADD COLUMN email TEXT")
         
     # Table to track recommendations/votes
     cursor.execute("""
@@ -75,49 +88,45 @@ def log_visit(ip_address: str, user_agent: str = ""):
         conn.commit()
     conn.close()
 
-def log_download(ip_address: str, book_title: str, is_zip: bool = False, zip_id: str = None):
+def log_download(ip_address: str, email: str, book_title: str, is_zip: bool = False, zip_id: str = None):
     ip_hash = get_ip_hash(ip_address)
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
     cursor.execute(
-        "INSERT INTO downloads (ip_hash, book_title, is_zip, zip_id) VALUES (?, ?, ?, ?)", 
-        (ip_hash, book_title, 1 if is_zip else 0, zip_id)
+        "INSERT INTO downloads (ip_hash, email, book_title, is_zip, zip_id) VALUES (?, ?, ?, ?, ?)", 
+        (ip_hash, email, book_title, 1 if is_zip else 0, zip_id)
     )
     conn.commit()
     conn.close()
 
-def check_download_limits(ip_address: str, ind_limit: int = 10, zip_limit: int = 3) -> dict:
+def check_download_limits(email: str, limit: int = 5) -> dict:
     """
-    Returns the number of downloads left for this IP (individual and ZIP).
+    Returns the number of downloads left for this email (total daily limit of 5).
     """
-    ip_hash = get_ip_hash(ip_address)
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
     
     twenty_four_hours_ago = (datetime.now() - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
     
-    # Count individual downloads (zip_id is null) in the last 24h
-    cursor.execute("SELECT COUNT(id) FROM downloads WHERE ip_hash = ? AND timestamp > ? AND zip_id IS NULL", (ip_hash, twenty_four_hours_ago))
-    ind_count = cursor.fetchone()[0]
-    
-    # Count unique ZIP downloads (distinct zip_id) in the last 24h
-    cursor.execute("SELECT COUNT(DISTINCT zip_id) FROM downloads WHERE ip_hash = ? AND timestamp > ? AND zip_id IS NOT NULL", (ip_hash, twenty_four_hours_ago))
-    zip_count = cursor.fetchone()[0]
+    # Count total books downloaded by this email in the last 24h
+    cursor.execute("SELECT COUNT(id) FROM downloads WHERE email = ? AND timestamp > ?", (email, twenty_four_hours_ago))
+    download_count = cursor.fetchone()[0]
     
     conn.close()
     
+    left = max(0, limit - download_count)
     return {
-        'individual_left': max(0, ind_limit - ind_count),
-        'individual_limit': ind_limit,
-        'zip_left': max(0, zip_limit - zip_count),
-        'zip_limit': zip_limit
+        'individual_left': left,
+        'individual_limit': limit,
+        'zip_left': left,
+        'zip_limit': limit
     }
 
-def check_download_limit(ip_address: str, daily_limit: int = 10) -> int:
+def check_download_limit(email: str, daily_limit: int = 5) -> int:
     """
     Backward compatibility wrapper.
     """
-    return check_download_limits(ip_address, daily_limit)['individual_left']
+    return check_download_limits(email, daily_limit)['individual_left']
 
 def cast_vote(ip_address: str, book_hash: str, vote_type: int):
     """
@@ -220,12 +229,15 @@ def get_stats():
     
     conn.close()
     
+    top_users = get_top_downloaders(10)
+    
     return {
         'total_visits': total_visits,
         'unique_visitors': unique_visitors,
         'total_downloads': total_downloads,
         'total_books': total_books,
-        'top_books': top_books
+        'top_books': top_books,
+        'top_users': top_users
     }
 
 def get_book_download_counts() -> dict:
@@ -238,3 +250,46 @@ def get_book_download_counts() -> dict:
     counts = {row[0]: row[1] for row in cursor.fetchall()}
     conn.close()
     return counts
+
+def add_user(name: str, email: str, accepted_terms: bool = True):
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    cursor.execute(
+        "INSERT INTO users (name, email, accepted_terms) VALUES (?, ?, ?)",
+        (name, email, 1 if accepted_terms else 0)
+    )
+    conn.commit()
+    conn.close()
+
+def get_user_by_email(email: str):
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, name, email, accepted_terms FROM users WHERE email = ?", (email,))
+    row = cursor.fetchone()
+    conn.close()
+    if row:
+        return {
+            'id': row[0],
+            'name': row[1],
+            'email': row[2],
+            'accepted_terms': bool(row[3])
+        }
+    return None
+
+def get_top_downloaders(limit: int = 10):
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT COALESCE(users.email, downloads.email, 'Desconocido') as user_email, 
+               COALESCE(users.name, 'Desconocido') as user_name, 
+               COUNT(downloads.id) as dl_count
+        FROM downloads
+        LEFT JOIN users ON downloads.email = users.email
+        WHERE downloads.email IS NOT NULL AND downloads.email != ''
+        GROUP BY user_email
+        ORDER BY dl_count DESC
+        LIMIT ?
+    """, (limit,))
+    rows = cursor.fetchall()
+    conn.close()
+    return [{'email': r[0], 'name': r[1], 'count': r[2]} for r in rows]

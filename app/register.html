@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Registro - Biblioteca Digital</title>
+    <link rel="icon" type="image/png" href="static/Favicon.png">
+    <link rel="stylesheet" href="static/style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,400&display=swap" rel="stylesheet">
+    <style>
+        /* Specific overrides for registration page */
+        .register-container {
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            z-index: 1;
+            position: relative;
+        }
+        
+        .register-card {
+            background: rgba(40, 25, 50, 0.35);
+            border: 1px solid rgba(0, 250, 230, 0.2);
+            border-radius: 20px;
+            padding: 40px;
+            width: 100%;
+            max-width: 440px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6), 0 0 30px rgba(0, 250, 230, 0.05);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            text-align: center;
+        }
+
+        .success-state {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+            animation: fadeIn 0.5s ease forwards;
+        }
+
+        .success-icon {
+            font-size: 64px;
+            color: var(--accent-gold);
+            filter: drop-shadow(0 0 10px rgba(0, 250, 230, 0.3));
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+    <div class="decor-circle circle-1"></div>
+    <div class="decor-circle circle-2"></div>
+
+    <div class="register-container">
+        <div class="register-card">
+            <!-- Form State -->
+            <div id="form-state">
+                <img src="static/Logo.png" alt="Logo" class="auth-logo-img">
+                <h2 style="font-family: 'Playfair Display', serif; font-size: 28px; margin-bottom: 8px; color: #ffffff;">Acceso a la Biblioteca</h2>
+                <p style="color: var(--text-gray); font-size: 14px; margin-bottom: 30px;">Regístrate para descargar y leer más de 240 libros esenciales de negocios, finanzas, liderazgo, hábitos y desarrollo personal.</p>
+                
+                <form id="reg-form" onsubmit="return false;" style="display: flex; flex-direction: column; gap: 20px; text-align: left;">
+                    <div class="auth-input-group">
+                        <label for="reg-name">Nombre Completo</label>
+                        <input type="text" id="reg-name" class="auth-input" placeholder="Tu nombre" required autocomplete="name">
+                    </div>
+                    <div class="auth-input-group">
+                        <label for="reg-email">Correo Electrónico</label>
+                        <input type="email" id="reg-email" class="auth-input" placeholder="tu@email.com" required autocomplete="email">
+                    </div>
+                    <div class="auth-checkbox-group">
+                        <input type="checkbox" id="reg-terms" class="auth-checkbox" required>
+                        <label for="reg-terms" class="auth-checkbox-label">
+                            Acepto recibir novedades, noticias y actualizaciones en mi correo electrónico.
+                        </label>
+                    </div>
+                    <button class="btn btn-primary" id="btn-register-submit" style="margin-top: 10px; width: 100%;">
+                        Obtener Acceso Gratuito
+                    </button>
+                </form>
+                <div class="auth-error" id="reg-error-msg" style="margin-top: 15px;"></div>
+            </div>
+
+            <!-- Success State -->
+            <div id="success-state" class="success-state">
+                <span class="success-icon">✔</span>
+                <h2 style="font-family: 'Playfair Display', serif; font-size: 28px; color: #ffffff;">¡Enviado!</h2>
+                <p style="color: var(--text-gray); font-size: 14px; line-height: 1.6;">
+                    Tu solicitud ha sido procesada con éxito. Revisa tu correo electrónico para obtener tus instrucciones de acceso a la biblioteca.
+                </p>
+                <a href="/" class="btn btn-primary" style="text-decoration: none; width: 100%; text-align: center; margin-top: 10px; display: inline-block;">
+                    Ir al Catálogo de Libros
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const formState = document.getElementById("form-state");
+        const successState = document.getElementById("success-state");
+        const regForm = document.getElementById("reg-form");
+        const btnRegisterSubmit = document.getElementById("btn-register-submit");
+        const regErrorMsg = document.getElementById("reg-error-msg");
+
+        btnRegisterSubmit.addEventListener("click", async () => {
+            const name = document.getElementById("reg-name").value.trim();
+            const email = document.getElementById("reg-email").value.trim();
+            const acceptedTerms = document.getElementById("reg-terms").checked;
+
+            if (!name || !email) {
+                regErrorMsg.textContent = "Por favor, completa todos los campos.";
+                return;
+            }
+            if (!acceptedTerms) {
+                regErrorMsg.textContent = "Debes aceptar recibir novedades por correo.";
+                return;
+            }
+
+            try {
+                btnRegisterSubmit.disabled = true;
+                btnRegisterSubmit.textContent = "Procesando...";
+                regErrorMsg.textContent = "";
+
+                const res = await fetch("/api/auth/register", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ name, email, accepted_terms: acceptedTerms })
+                });
+
+                const data = await res.json();
+                if (!res.ok) {
+                    throw new Error(data.detail || "Error en el registro");
+                }
+
+                // Save email to localStorage so they are automatically authorized when they visit the catalog!
+                localStorage.setItem("user_email", data.email);
+                
+                // Show success UI
+                formState.style.display = "none";
+                successState.style.display = "flex";
+            } catch (err) {
+                regErrorMsg.textContent = err.message;
+            } finally {
+                btnRegisterSubmit.disabled = false;
+                btnRegisterSubmit.textContent = "Obtener Acceso Gratuito";
+            }
+        });
+    </script>
+</body>
+</html>

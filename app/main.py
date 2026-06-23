@@ -12,14 +12,31 @@ import logging
 from typing import List
 
 import uuid
-from database import init_db, log_visit, log_download, check_download_limits, get_stats, cast_vote, get_all_votes, get_book_download_counts
+from database import (
+    init_db, log_visit, log_download, check_download_limits, get_stats, 
+    cast_vote, get_all_votes, get_book_download_counts, add_user, get_user_by_email
+)
 from books_manager import scan_books_folder, get_file_md5, BOOKS_DIR
+from fastapi import Header
 
 # Logging configuration
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("main")
 
-app = FastAPI(title="RobotEdge Digital Library API", version="1.0")
+app = FastAPI(title="Biblioteca Digital API", version="1.0")
+
+# Dependency to check user email header or query parameter or admin token
+async def verify_user_email(x_user_email: str = Header(None), email: str = Query(None), token: str = Query(None)):
+    if token and token == ADMIN_TOKEN:
+        return "admin"
+    email_val = x_user_email or email
+    if not email_val:
+        raise HTTPException(status_code=401, detail="Acceso denegado: se requiere correo electrónico")
+    email_val = email_val.strip().lower()
+    user = get_user_by_email(email_val)
+    if not user:
+        raise HTTPException(status_code=401, detail="Acceso denegado: usuario no registrado")
+    return email_val
 
 # CORS middleware for local testing
 app.add_middleware(
@@ -40,6 +57,38 @@ STATIC_DIR = os.path.join(BASE_DIR, "static")
 
 # Calculate admin token hash on startup
 ADMIN_TOKEN = hashlib.sha256(ADMIN_PASSWORD.encode('utf-8')).hexdigest()
+
+@app.post("/api/auth/login")
+async def auth_login(payload: dict):
+    email = payload.get("email", "").strip().lower()
+    if not email:
+        raise HTTPException(status_code=400, detail="El correo electrónico es requerido")
+    user = get_user_by_email(email)
+    if user:
+        return {"success": True, "email": user["email"], "name": user["name"]}
+    raise HTTPException(status_code=404, detail="El correo electrónico no está registrado")
+
+@app.post("/api/auth/register")
+async def auth_register(payload: dict):
+    name = payload.get("name", "").strip()
+    email = payload.get("email", "").strip().lower()
+    accepted_terms = payload.get("accepted_terms", False)
+    
+    if not name or not email:
+        raise HTTPException(status_code=400, detail="El nombre y el correo son obligatorios")
+    if not accepted_terms:
+        raise HTTPException(status_code=400, detail="Debe aceptar los términos y condiciones")
+        
+    existing = get_user_by_email(email)
+    if existing:
+        return {"success": True, "email": existing["email"], "name": existing["name"]}
+        
+    try:
+        add_user(name, email, accepted_terms)
+        return {"success": True, "email": email, "name": name}
+    except Exception as e:
+        logger.error(f"Error al registrar usuario: {e}")
+        raise HTTPException(status_code=500, detail="Error interno al guardar el registro")
 
 @app.on_event("startup")
 async def startup_event():
@@ -77,7 +126,7 @@ def get_client_ip(request: Request) -> str:
 
 # Endpoints
 @app.get("/api/books")
-async def get_books(request: Request, refresh: bool = False):
+async def get_books(request: Request, refresh: bool = False, email: str = Depends(verify_user_email)):
     global books_cache
     if refresh:
         logger.info("Re-scanning books folder...")
@@ -108,7 +157,7 @@ async def get_books(request: Request, refresh: bool = False):
     return response_books
 
 @app.post("/api/books/{hash}/vote")
-async def vote_book(hash: str, payload: dict, request: Request):
+async def vote_book(hash: str, payload: dict, request: Request, email: str = Depends(verify_user_email)):
     vote_type = payload.get("vote_type")
     if vote_type not in [1, -1, 0]:
         raise HTTPException(status_code=400, detail="Voto inválido. Debe ser 1, -1 o 0.")
@@ -127,9 +176,9 @@ async def vote_book(hash: str, payload: dict, request: Request):
     }
 
 @app.get("/api/download/status")
-async def get_download_status(request: Request):
+async def get_download_status(request: Request, email: str = Depends(verify_user_email)):
     ip = get_client_ip(request)
-    limits = check_download_limits(ip, ind_limit=10, zip_limit=3)
+    limits = check_download_limits(email, limit=5)
     return {
         'limits': limits,
         'ip_address': ip
@@ -139,7 +188,8 @@ async def get_download_status(request: Request):
 async def download_books(
     request: Request,
     background_tasks: BackgroundTasks,
-    hashes: str = Query(..., description="Comma-separated book hashes to download")
+    hashes: str = Query(..., description="Comma-separated book hashes to download"),
+    email: str = Depends(verify_user_email)
 ):
     ip = get_client_ip(request)
     
@@ -161,11 +211,11 @@ async def download_books(
     # Download single book (Individual Mode)
     if len(books_to_download) == 1:
         # Check individual rate limit
-        limits = check_download_limits(ip, ind_limit=10, zip_limit=3)
+        limits = check_download_limits(email, limit=5)
         if limits['individual_left'] <= 0:
             raise HTTPException(
                 status_code=429, 
-                detail="Has superado tu límite de 10 descargas individuales diarias de la Comunidad RobotEdge. Vuelve mañana."
+                detail="Has superado tu límite de 5 descargas diarias de la Biblioteca Personal. Vuelve mañana."
             )
             
         book = books_to_download[0]
@@ -174,7 +224,7 @@ async def download_books(
             raise HTTPException(status_code=404, detail=f"El archivo '{book['filename']}' no está en el servidor")
             
         # Log download in SQLite
-        log_download(ip, book['title'], is_zip=False, zip_id=None)
+        log_download(ip, email, book['title'], is_zip=False, zip_id=None)
         
         return FileResponse(
             path=file_path,
@@ -188,15 +238,15 @@ async def download_books(
         if len(books_to_download) > 5:
             raise HTTPException(
                 status_code=400,
-                detail="El archivo ZIP excede el límite permitido de 5 libros de la Comunidad RobotEdge."
+                detail="El archivo ZIP excede el límite permitido de 5 libros de la Biblioteca Personal."
             )
             
         # Check ZIP rate limit
-        limits = check_download_limits(ip, ind_limit=10, zip_limit=3)
-        if limits['zip_left'] <= 0:
+        limits = check_download_limits(email, limit=5)
+        if limits['zip_left'] < len(books_to_download):
             raise HTTPException(
                 status_code=429, 
-                detail="Has superado tu límite de 3 descargas ZIP diarias de la Comunidad RobotEdge. Vuelve mañana."
+                detail=f"Has superado tu límite de descargas diarias. Te quedan {limits['zip_left']} descargas hoy."
             )
             
         # Create temp ZIP file
@@ -218,7 +268,7 @@ async def download_books(
             
             # Log each selected book inside the ZIP individually
             for book in books_to_download:
-                log_download(ip, book['title'], is_zip=True, zip_id=zip_id)
+                log_download(ip, email, book['title'], is_zip=True, zip_id=zip_id)
             
             # Setup background task to delete temp zip after download finishes
             def delete_temp_file(path):
@@ -232,7 +282,7 @@ async def download_books(
             
             return FileResponse(
                 path=temp_zip.name,
-                filename="Libros_Comunidad_RobotEdge.zip",
+                filename="Libros_Biblioteca_Personal.zip",
                 media_type="application/zip"
             )
         except Exception as e:
@@ -240,7 +290,10 @@ async def download_books(
             raise HTTPException(status_code=500, detail="Error al generar el archivo comprimido")
 
 @app.get("/api/books/{hash}/view")
-async def view_book_pdf(hash: str):
+async def view_book_pdf(hash: str, email: str = Query(...)):
+    user = get_user_by_email(email.strip().lower())
+    if not user:
+        raise HTTPException(status_code=401, detail="Acceso denegado: usuario no registrado")
     matched_book = next((b for b in books_cache if get_file_md5(b['filename']) == hash), None)
     if not matched_book:
         raise HTTPException(status_code=404, detail="Libro no encontrado")
@@ -276,6 +329,12 @@ async def admin_stats(token: str = Query(...)):
 
 # Serve Frontend static files
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+# Serve register.html for lead capture
+@app.get("/registro")
+@app.get("/register")
+async def read_register():
+    return FileResponse(os.path.join(BASE_DIR, "register.html"))
 
 # Serve index.html at root
 @app.get("/")

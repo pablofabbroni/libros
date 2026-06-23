@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Biblioteca Digital - Comunidad RobotEdge</title>
+    <title>Biblioteca Digital Personal</title>
+    <link rel="icon" type="image/png" href="static/Favicon.png">
     <!-- Relative path for local browser preview support -->
     <link rel="stylesheet" href="static/style.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,8 +18,11 @@
     <div class="app-layout">
         <!-- SIDEBAR IZQUIERDO: Estilo basado en la portada del PDF -->
         <aside class="sidebar">
+            <div class="brand-logo-container">
+                <img src="static/Logo.png" alt="Logo" class="brand-logo">
+            </div>
             <div class="sidebar-header">
-                <div class="cover-badge">Comunidad RobotEdge</div>
+                <div class="cover-badge">Acceso Exclusivo</div>
                 <h1 class="sidebar-title">BIBLIOTECA DE<br>EMPRENDIMIENTO</h1>
                 <div class="cover-divider"></div>
                 <p class="sidebar-tagline">Colección de libros esenciales para emprendedores, líderes e inversores.</p>
@@ -34,21 +38,24 @@
                     <li><span>■</span> Liderazgo & Ventas</li>
                     <li><span>■</span> Marketing & Negocios</li>
                 </ul>
-                <p class="cover-community-note">Acceso libre para miembros de la comunidad</p>
+                <p class="cover-community-note">Acceso exclusivo para suscriptores</p>
             </div>
 
             <div class="sidebar-footer">
                 <div class="limits-container">
                     <div class="limit-info-badge" id="limit-badge-ind">
-                        ⚡ Individual: 10 / 10 rest.
+                        ⚡ Individual: 5 / 5 rest.
                     </div>
                     <div class="limit-info-badge" id="limit-badge-zip">
-                        📦 ZIP: 3 / 3 rest.
+                        📦 ZIP: 5 / 5 rest.
                     </div>
                 </div>
-                <div class="footer-brand">ACCESO LIBRE • COMUNIDAD ROBOTEDGE</div>
+                <div class="footer-brand">BIBLIOTECA DIGITAL PERSONAL</div>
                 <div class="footer-admin-link">
                     <a href="/admin">Panel Administrativo</a>
+                </div>
+                <div class="footer-admin-link" style="margin-top: 5px;">
+                    <a href="#" id="btn-logout-user" style="color: #ef4444;">Cerrar Sesión</a>
                 </div>
             </div>
         </aside>
@@ -134,6 +141,32 @@
             <div class="modal-body preview-body">
                 <iframe id="pdf-iframe" src="" frameborder="0"></iframe>
             </div>
+        </div>
+    </div>
+
+    <!-- Overlay para inicio de sesión -->
+    <div class="auth-overlay" id="auth-overlay" style="display: none;">
+        <div class="auth-card">
+            <img src="static/Logo.png" alt="Logo" class="auth-logo-img">
+            
+            <h2 style="font-family: 'Playfair Display', serif; font-size: 24px; margin-bottom: 8px; color: #ffffff;">Ingreso a la Biblioteca</h2>
+            <p style="color: var(--text-gray); font-size: 13.5px; margin-bottom: 25px;">Introduce el correo electrónico con el que te registraste para acceder al catálogo.</p>
+            
+            <!-- Formulario de Login -->
+            <form class="auth-form active" id="auth-login-form" onsubmit="return false;" style="display: flex; flex-direction: column; gap: 18px; text-align: left;">
+                <div class="auth-input-group">
+                    <label for="login-email">Correo Electrónico</label>
+                    <input type="email" id="login-email" class="auth-input" placeholder="tu@email.com" required autocomplete="email">
+                </div>
+                <button class="btn btn-primary" id="btn-submit-login" style="margin-top: 10px; width: 100%;">Ingresar</button>
+            </form>
+            
+            <div class="auth-error" id="auth-error-msg" style="margin-top: 15px;"></div>
+            
+            <p style="margin-top: 25px; font-size: 13px; color: var(--text-gray);">
+                ¿No tienes acceso? 
+                <a href="/registro" style="color: var(--accent-gold); text-decoration: underline; font-weight: 500;">Regístrate aquí</a>
+            </p>
         </div>
     </div>
 

@@ -1,11 +1,12 @@
 // State variables
 let booksData = [];
 let selectedHashes = new Set();
-let dailyLimitIndLeft = 10;
-let dailyLimitIndTotal = 10;
-let dailyLimitZipLeft = 3;
-let dailyLimitZipTotal = 3;
+let dailyLimitIndLeft = 5;
+let dailyLimitIndTotal = 5;
+let dailyLimitZipLeft = 5;
+let dailyLimitZipTotal = 5;
 let currentSortMode = "default"; // "default", "recommended", "downloaded"
+let userEmail = localStorage.getItem("user_email") || "";
 
 // DOM Elements
 const searchInput = document.getElementById("search-input");
@@ -33,17 +34,45 @@ const previewModalTitle = document.getElementById("preview-modal-title");
 const pdfIframe = document.getElementById("pdf-iframe");
 const btnClosePreview = document.getElementById("btn-close-preview");
 
+// Auth Overlay Elements
+const authOverlay = document.getElementById("auth-overlay");
+const btnSubmitLogin = document.getElementById("btn-submit-login");
+const authErrorMsg = document.getElementById("auth-error-msg");
+const btnLogoutUser = document.getElementById("btn-logout-user");
+
+// Helper for authenticated API calls
+async function fetchWithAuth(url, options = {}) {
+    if (!options.headers) {
+        options.headers = {};
+    }
+    options.headers["X-User-Email"] = userEmail;
+    
+    const response = await fetch(url, options);
+    if (response.status === 401) {
+        userEmail = "";
+        localStorage.removeItem("user_email");
+        showAuthOverlay();
+        throw new Error("Sesión no válida");
+    }
+    return response;
+}
+
 // Init Page
 document.addEventListener("DOMContentLoaded", () => {
     // 1. Log visit metrics
     fetch("/api/stats/visit", { method: "POST" })
         .catch(err => console.error("Error logging visit:", err));
 
-    // 2. Fetch and render books
-    fetchBooks();
+    // 2. Setup Auth Event Listeners
+    btnSubmitLogin.addEventListener("click", handleLogin);
+    btnLogoutUser.addEventListener("click", handleUserLogout);
 
-    // 3. Fetch download limit status
-    updateDownloadLimit();
+    // 3. Check authentication status
+    if (userEmail) {
+        initLibrary();
+    } else {
+        showAuthOverlay();
+    }
 
     // 4. Setup Event Listeners
     searchInput.addEventListener("input", filterBooks);
@@ -64,10 +93,67 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 });
 
+function showAuthOverlay() {
+    authOverlay.style.display = "flex";
+    authErrorMsg.textContent = "";
+}
+
+function hideAuthOverlay() {
+    authOverlay.style.display = "none";
+}
+
+async function handleLogin() {
+    const email = document.getElementById("login-email").value.trim();
+
+    if (!email) {
+        authErrorMsg.textContent = "Por favor, ingresa tu correo.";
+        return;
+    }
+
+    try {
+        btnSubmitLogin.disabled = true;
+        btnSubmitLogin.textContent = "Verificando...";
+        
+        const res = await fetch("/api/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email })
+        });
+        
+        const data = await res.json();
+        if (!res.ok) {
+            throw new Error(data.detail || "Este correo no está registrado.");
+        }
+        
+        userEmail = data.email;
+        localStorage.setItem("user_email", userEmail);
+        hideAuthOverlay();
+        initLibrary();
+    } catch (err) {
+        authErrorMsg.textContent = err.message;
+    } finally {
+        btnSubmitLogin.disabled = false;
+        btnSubmitLogin.textContent = "Ingresar";
+    }
+}
+
+function handleUserLogout(e) {
+    if (e) e.preventDefault();
+    userEmail = "";
+    localStorage.removeItem("user_email");
+    booksGrid.innerHTML = "";
+    showAuthOverlay();
+}
+
+function initLibrary() {
+    fetchBooks();
+    updateDownloadLimit();
+}
+
 // Fetch books index from backend
 async function fetchBooks() {
     try {
-        const response = await fetch("/api/books");
+        const response = await fetchWithAuth("/api/books");
         if (!response.ok) throw new Error("Error cargando libros");
         
         booksData = await response.json();
@@ -243,7 +329,7 @@ function updateSelectionBarUI() {
 // Preview modal management
 function showPreviewModal(hash, title) {
     previewModalTitle.textContent = title;
-    pdfIframe.src = `/api/books/${hash}/view`;
+    pdfIframe.src = `/api/books/${hash}/view?email=${encodeURIComponent(userEmail)}`;
     previewModal.classList.add("active");
 }
 
@@ -297,7 +383,7 @@ function filterBooks() {
 // Cast recommendation vote
 async function castBookVote(hash, voteType, event) {
     try {
-        const response = await fetch(`/api/books/${hash}/vote`, {
+        const response = await fetchWithAuth(`/api/books/${hash}/vote`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ vote_type: voteType })
@@ -325,7 +411,7 @@ async function castBookVote(hash, voteType, event) {
 // Fetch download limit status from API
 async function updateDownloadLimit() {
     try {
-        const response = await fetch("/api/download/status");
+        const response = await fetchWithAuth("/api/download/status");
         if (response.ok) {
             const data = await response.json();
             const limits = data.limits;
@@ -334,23 +420,18 @@ async function updateDownloadLimit() {
             dailyLimitZipLeft = limits.zip_left;
             dailyLimitZipTotal = limits.zip_limit;
             
-            limitBadgeInd.innerHTML = `⚡ <span>Indiv: <strong>${dailyLimitIndLeft} / ${dailyLimitIndTotal}</strong> rest.</span>`;
-            limitBadgeZip.innerHTML = `📦 <span>ZIP: <strong>${dailyLimitZipLeft} / ${dailyLimitZipTotal}</strong> rest.</span>`;
+            limitBadgeInd.innerHTML = `⚡ <span>Restante: <strong>${dailyLimitIndLeft} / ${dailyLimitIndTotal}</strong> libros</span>`;
+            limitBadgeZip.style.display = "none"; // Hide ZIP limit as they are unified to 5 total
             
-            if (dailyLimitIndLeft <= 2) {
-                limitBadgeInd.style.borderColor = "rgba(226, 176, 66, 0.4)";
-                limitBadgeInd.style.color = "#e2b042";
+            if (dailyLimitIndLeft <= 1) {
+                limitBadgeInd.style.borderColor = "rgba(239, 68, 68, 0.4)";
+                limitBadgeInd.style.color = "#ef4444";
+            } else if (dailyLimitIndLeft <= 3) {
+                limitBadgeInd.style.borderColor = "rgba(0, 250, 230, 0.4)";
+                limitBadgeInd.style.color = "#00fae6";
             } else {
                 limitBadgeInd.style.borderColor = "rgba(255, 255, 255, 0.08)";
                 limitBadgeInd.style.color = "var(--text-gray)";
-            }
-            
-            if (dailyLimitZipLeft <= 1) {
-                limitBadgeZip.style.borderColor = "rgba(226, 176, 66, 0.4)";
-                limitBadgeZip.style.color = "#e2b042";
-            } else {
-                limitBadgeZip.style.borderColor = "rgba(255, 255, 255, 0.08)";
-                limitBadgeZip.style.color = "var(--text-gray)";
             }
         }
     } catch (err) {
@@ -364,56 +445,42 @@ async function triggerDownload() {
     const count = selectedHashes.size;
     
     // 1. Verify limits locally
-    if (count === 1) {
-        if (dailyLimitIndLeft <= 0) {
-            showModal(
-                "Límite Diario Superado", 
-                `Has agotado tus ${dailyLimitIndTotal} descargas individuales diarias permitidas. Por favor, vuelve mañana.`
-            );
-            return;
-        }
-    } else {
-        if (count > 5) {
-            showModal("Límite de Selección", "Puedes descargar hasta un máximo de 5 libros por ZIP.");
-            return;
-        }
-        if (dailyLimitZipLeft <= 0) {
-            showModal(
-                "Límite de ZIP Superado", 
-                `Has agotado tus ${dailyLimitZipTotal} descargas grupales (ZIP) diarias permitidas. Por favor, vuelve mañana.`
-            );
-            return;
-        }
+    if (count > 5) {
+        showModal("Límite de Selección", "Puedes descargar hasta un máximo de 5 libros por ZIP.");
+        return;
     }
     
-    const hashesParam = Array.from(selectedHashes).join(",");
+    if (dailyLimitIndLeft < count) {
+        showModal(
+            "Límite Diario Superado", 
+            `No puedes descargar ${count} libros. Solo te quedan ${dailyLimitIndLeft} de tus ${dailyLimitIndTotal} descargas diarias.`
+        );
+        return;
+    }
     
     // 2. Perform pre-flight API limit check
     try {
-        const statusRes = await fetch("/api/download/status");
+        const statusRes = await fetchWithAuth("/api/download/status");
         if (statusRes.ok) {
             const statusData = await statusRes.json();
             const limits = statusData.limits;
-            if (count === 1) {
-                if (limits.individual_left <= 0) {
-                    showModal("Límite Diario Superado", "Tu dirección IP ya ha agotado el límite de 10 descargas individuales hoy.");
-                    updateDownloadLimit();
-                    return;
-                }
-            } else {
-                if (limits.zip_left <= 0) {
-                    showModal("Límite de ZIP Superado", "Tu dirección IP ya ha agotado el límite de 3 descargas grupales (ZIP) hoy.");
-                    updateDownloadLimit();
-                    return;
-                }
+            if (limits.individual_left < count) {
+                showModal(
+                    "Límite Diario Superado", 
+                    `Solo te quedan ${limits.individual_left} descargas hoy. Intenta con una cantidad menor.`
+                );
+                updateDownloadLimit();
+                return;
             }
         }
     } catch (e) {
         console.error("Preflight check failed", e);
     }
     
+    const hashesParam = Array.from(selectedHashes).join(",");
+    
     // 3. Initiate download
-    const downloadUrl = `/api/download?hashes=${hashesParam}`;
+    const downloadUrl = `/api/download?hashes=${hashesParam}&email=${encodeURIComponent(userEmail)}`;
     const dlLink = document.createElement("a");
     dlLink.href = downloadUrl;
     dlLink.setAttribute("download", "");
